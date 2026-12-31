@@ -126,7 +126,7 @@ func (node *trieNode) findNodeWithWildcard(operationParts []string, index int, a
 		if action != nil {
 			return action, skipped
 		}
-		if !branchSkipped && !skipped {
+		if !branchSkipped {
 			// Preserve the previous greedy walk: a branch that simply
 			// dead-ends does not fall through to a later sibling. Only a
 			// matching rule rejected by the predicate lets the walk
