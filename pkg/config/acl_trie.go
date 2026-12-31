@@ -226,12 +226,30 @@ func (node *trieNode) addSubNode(subNode *trieNode) {
 	node.SubNodes = append(node.SubNodes, subNode)
 }
 
-func isMatch(pattern string, operation string) bool {
-	if pattern == MultiStageWildcard {
-		return true
+// Ability to wildcard match using dynamic programming.
+func isMatch(target string, patten string) bool {
+	tl := len(target)
+	pl := len(patten)
+	matchResults := make([][]bool, tl+1)
+	for i := 0; i <= tl; i++ {
+		matchResults[i] = make([]bool, pl+1)
 	}
-	if pattern == SingleStageWildcard {
-		return true
+	matchResults[0][0] = true
+	for i := 1; i <= pl; i++ {
+		if patten[i-1] == '*' {
+			matchResults[0][i] = true
+		} else {
+			break
+		}
 	}
-	return pattern == operation
+	for i := 1; i <= tl; i++ {
+		for j := 1; j <= pl; j++ {
+			if patten[j-1] == '*' {
+				matchResults[i][j] = matchResults[i][j-1] || matchResults[i-1][j]
+			} else if target[i-1] == patten[j-1] {
+				matchResults[i][j] = matchResults[i-1][j-1]
+			}
+		}
+	}
+	return matchResults[tl][pl]
 }
