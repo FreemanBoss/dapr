@@ -226,12 +226,12 @@ func (node *trieNode) addSubNode(subNode *trieNode) {
 	node.SubNodes = append(node.SubNodes, subNode)
 }
 
-func (node *trieNode) isMatch(operation string) bool {
-	if node.Char == MultiStageWildcard {
+func isMatch(pattern string, operation string) bool {
+	if pattern == MultiStageWildcard {
 		return true
 	}
-	if node.Char == SingleStageWildcard {
+	if pattern == SingleStageWildcard {
 		return true
 	}
-	return node.Char == operation
+	return pattern == operation
 }
