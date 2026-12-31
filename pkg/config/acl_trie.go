@@ -112,7 +112,7 @@ func findNodeWithWildcard(node *trieNode, operation string, applies func(*Access
 			// This branch dead-ended without the predicate rejecting
 			// anything in it, so the greedy walk stops here even if an
 			// earlier sibling was skipped.
-			return nil, skipped
+			return nil, false
 		}
 		// A matching rule in this branch did not apply, so the walk
 		// continues with the next sibling.
@@ -123,38 +123,36 @@ func findNodeWithWildcard(node *trieNode, operation string, applies func(*Access
 
 // resolveSegment matches one trie segment against the remaining
 // operation, recursing into children for the rest of the path.
-func resolveSegment(subNode *trieNode, operation string, applies func(*AccessControlListOperationAction) bool) (*AccessControlListOperationAction, bool) {
+func resolveSegment(node *trieNode, operation string, applies func(*AccessControlListOperationAction) bool) (*AccessControlListOperationAction, bool) {
 	operationSegment := operation
 	isEnd := true
 	if index := strings.Index(operation[1:], Separation); index != -1 {
 		operationSegment = operation[:index+1]
 		isEnd = false
 	}
-	isSingleStageWildcard := subNode.Char == SingleStageWildcard
-	isMultiStageWildcard := subNode.Char == MultiStageWildcard
-	if subNode.Char != operationSegment && !isSingleStageWildcard && !isMultiStageWildcard {
+	if !node.matchesSegment(operationSegment) {
 		return nil, false
 	}
-	if subNode.Data != nil && applies(subNode.Data) && (isEnd || isMultiStageWildcard || (!isSingleStageWildcard && !isMultiStageWildcard)) {
-		return subNode.Data, false
+	if node.Data != nil && applies(node.Data) {
+		if isEnd || !strings.HasSuffix(node.Char, SingleStageWildcard) || strings.HasSuffix(node.Char, MultiStageWildcard) {
+			return node.Data, false
+		}
 	}
-	skipped := subNode.Data != nil && !applies(subNode.Data)
+	skipped := node.Data != nil && !applies(node.Data)
 	if isEnd {
-		action, childSkipped := searchSingleStageChild(subNode, applies)
+		action, childSkipped := searchSingleStageChild(node, applies)
 		return action, skipped || childSkipped
 	}
-	if isMultiStageWildcard {
-		// A multi-stage wildcard covers the rest of the path; when its
-		// rule does not apply there is nothing below it to explore.
-		return nil, skipped
-	}
-	action, childSkipped := findNodeWithWildcard(subNode, operation[len(operationSegment):], applies)
+	action, childSkipped := findNodeWithWildcard(node, operation[len(operationSegment):], applies)
 	return action, skipped || childSkipped
 }
 
 // searchSingleStageChild handles a request ending at a node whose own
 // rule is absent or inapplicable: a single-stage wildcard child still
-// matches the final segment.
+// matches the final segment. Children are considered in insertion order
+// and inapplicable rules are skipped. A nil-data single-stage child
+// dead-ends the walk, preserving the previous greedy result, even when
+// an earlier sibling was skipped.
 func searchSingleStageChild(node *trieNode, applies func(*AccessControlListOperationAction) bool) (*AccessControlListOperationAction, bool) {
 	skipped := false
 	for _, subNode := range node.SubNodes {
@@ -162,10 +160,7 @@ func searchSingleStageChild(node *trieNode, applies func(*AccessControlListOpera
 			continue
 		}
 		if subNode.Data == nil {
-			if !skipped {
-				return nil, false
-			}
-			continue
+			return nil, false
 		}
 		if applies(subNode.Data) {
 			return subNode.Data, skipped
@@ -175,21 +170,47 @@ func searchSingleStageChild(node *trieNode, applies func(*AccessControlListOpera
 	return nil, skipped
 }
 
-func (trie *Trie) Put(operation string, data *AccessControlListOperationAction) {
+// matchesSegment reports whether the node's segment matches the request
+// segment, either literally or as a wildcard pattern segment such as
+// "/v1/*" or "/**".
+func (node *trieNode) matchesSegment(operationSegment string) bool {
+	if node.Char == operationSegment {
+		return true
+	}
+	if strings.HasSuffix(node.Char, MultiStageWildcard) {
+		return strings.HasPrefix(operationSegment, strings.TrimSuffix(node.Char, "*"))
+	}
+	if strings.HasSuffix(node.Char, SingleStageWildcard) {
+		return strings.HasPrefix(operationSegment, strings.TrimSuffix(node.Char, "*"))
+	}
+	return false
+}
+
+func (trie *Trie) PutOperationAction(operation string, data *AccessControlListOperationAction) {
+	node := trie.root
 	operations := strings.Split(operation, Separation)
-	current := trie.root
 	for index, element := range operations {
 		if index == 0 {
 			continue
 		}
-		subNode := current.getSubNode(Separation + element)
+		subNode := node.getSubNode(Separation + element)
 		if subNode == nil {
-			subNode = newTrieNode(Separation+element, nil)
-			current.SubNodes = append(current.SubNodes, subNode)
+			var newNode *trieNode
+			if index == len(operations)-1 {
+				newNode = newTrieNode(Separation+element, data)
+			} else {
+				newNode = newTrieNode(Separation+element, nil)
+			}
+			node.addSubNode(newNode)
+			node = newNode
+		} else if index == len(operations)-1 {
+			if subNode.Data == nil {
+				subNode.Data = data
+			}
+		} else {
+			node = subNode
 		}
-		current = subNode
 	}
-	current.Data = data
 }
 
 func (node *trieNode) getSubNode(char string) *trieNode {
@@ -199,4 +220,18 @@ func (node *trieNode) getSubNode(char string) *trieNode {
 		}
 	}
 	return nil
+}
+
+func (node *trieNode) addSubNode(subNode *trieNode) {
+	node.SubNodes = append(node.SubNodes, subNode)
+}
+
+func (node *trieNode) isMatch(operation string) bool {
+	if node.Char == MultiStageWildcard {
+		return true
+	}
+	if node.Char == SingleStageWildcard {
+		return true
+	}
+	return node.Char == operation
 }
