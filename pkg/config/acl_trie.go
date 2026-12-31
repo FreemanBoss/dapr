@@ -174,16 +174,7 @@ func searchSingleStageChild(node *trieNode, applies func(*AccessControlListOpera
 // segment, either literally or as a wildcard pattern segment such as
 // "/v1/*" or "/**".
 func (node *trieNode) matchesSegment(operationSegment string) bool {
-	if node.Char == operationSegment {
-		return true
-	}
-	if strings.HasSuffix(node.Char, MultiStageWildcard) {
-		return strings.HasPrefix(operationSegment, strings.TrimSuffix(node.Char, "*"))
-	}
-	if strings.HasSuffix(node.Char, SingleStageWildcard) {
-		return strings.HasPrefix(operationSegment, strings.TrimSuffix(node.Char, "*"))
-	}
-	return false
+	return node.Char == operationSegment || isMatch(operationSegment, node.Char)
 }
 
 func (trie *Trie) PutOperationAction(operation string, data *AccessControlListOperationAction) {
